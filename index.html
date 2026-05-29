@@ -344,6 +344,9 @@
         .day-sat { background-color: #e3f2fd !important; }
         .day-sun { background-color: #fce4ec !important; }
 
+        /* 教科が入っていない（空きの）コマ：黄色で「授業なし」を見える化（画面のみ・印刷時は白） */
+        .empty-subject { background-color: #ffecb3 !important; }
+
         /* --- 入力エリア --- */
         [contenteditable="true"] { outline: none; padding: 2px; min-height: 1.2em; display: block; width: 100%; box-sizing: border-box; }
         [contenteditable="true"]:focus { background: #e8f0fe; }
@@ -509,6 +512,23 @@
                 padding: 1px !important;
                 font-size: 7pt !important;
                 vertical-align: middle !important;
+            }
+            /* 印刷時も、教科が空のコマは黄色のまま（モノクロ印刷でも薄く色が付き「授業なし」が分かる） */
+            .schedule-table td.empty-subject {
+                background-color: #ffecb3 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            /* 印刷時も、土曜（青）・日曜祝日（ピンク）の色をそのまま出す */
+            .schedule-table td.day-sat {
+                background-color: #e3f2fd !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .schedule-table td.day-sun {
+                background-color: #fce4ec !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
             }
             .row-header {
                 position: static !important;
@@ -1112,7 +1132,8 @@
     let includeSkill = JSON.parse(localStorage.getItem(INCLUDE_SKILL_KEY)) || false;
 
     let currentStartIndex = 0, activeView = 'basic', activeBasicTab = 'Settings', activeMonth = 4;
-    const getVisibleDaysCount = () => (window.matchMedia && window.matchMedia('print').matches) ? 14 : (window.innerWidth <= 800 ? 7 : 14);
+    let printMode = false; // 印刷中は画面幅に関わらず2週間分(14日)を表示する
+    const getVisibleDaysCount = () => (printMode || (window.matchMedia && window.matchMedia('print').matches)) ? 14 : (window.innerWidth <= 800 ? 7 : 14);
 
     function initDay(dateStr, dayStr, dayIdx) {
         const holidayName = HOLIDAYS_2026[dateStr] || "";
@@ -1275,7 +1296,11 @@
                 if (customWeekdays.includes(d.date)) cls = '';
                 if (row.k.startsWith('p')) {
                     const pIdx = parseInt(row.k[1]) - 1;
-                    html += `<td class="${cls}"><div class="subj-name" contenteditable="true" onblur="updatePeriodCell(${absI}, ${pIdx}, 's', this)">${d.periods[pIdx].s}</div><div class="subj-desc" contenteditable="true" onblur="updatePeriodCell(${absI}, ${pIdx}, 'c', this)">${d.periods[pIdx].c}</div></td>`;
+                    // 教科名(subj-name)が空かどうかを判定（説明欄に文字があっても、教科が無ければ空とみなす）
+                    const subjEmpty = stripHtmlToText(d.periods[pIdx].s).trim() === '';
+                    // 平日(土日祝でない=clsが空)で、かつ教科が空のときだけ黄色にする
+                    const tdCls = (cls === '' && subjEmpty) ? 'empty-subject' : cls;
+                    html += `<td class="${tdCls}"><div class="subj-name" contenteditable="true" onblur="updatePeriodCell(${absI}, ${pIdx}, 's', this)">${d.periods[pIdx].s}</div><div class="subj-desc" contenteditable="true" onblur="updatePeriodCell(${absI}, ${pIdx}, 'c', this)">${d.periods[pIdx].c}</div></td>`;
                 } else if (row.h) { html += `<td class="${cls} ${'sticky-row-'+row.h} text-center" style="font-size:2rem">${d[row.k]}</td>`; }
                 else { const alignCls = (row.k === 'event' || row.k === 'items') ? 'text-left' : 'text-center'; html += `<td class="${cls}"><div contenteditable="true" class="${alignCls}" onblur="updateCell(${absI}, '${row.k}', this)">${d[row.k]}</div></td>`; }
             });
@@ -1586,6 +1611,15 @@
     };
 
     window.onload = render;
+
+    // 印刷時：いま開いている週（currentStartIndex）から2週間分(14日)を必ず印刷する。
+    // 画面が狭くて1週間表示になっていても、印刷時だけ2週間分に切り替える。
+    window.addEventListener('beforeprint', () => {
+        if (activeView === 'main') { printMode = true; render(); }
+    });
+    window.addEventListener('afterprint', () => {
+        if (printMode) { printMode = false; render(); }
+    });
 
     // スワイプ・フリック操作で週を移動
     (function setupSwipe() {
