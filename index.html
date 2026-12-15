@@ -98,6 +98,31 @@
             border: 1px solid #999;
         }
 
+        /* 年度の切りかえ（右上） */
+        .year-select {
+            font-family: inherit;
+            font-weight: bold;
+            font-size: 1rem;
+            color: #d0694a;
+            background-color: #fff;
+            border: 3px solid #d0694a;
+            border-radius: 16px;
+            padding: 6px 38px 6px 16px;
+            margin-right: 10px;
+            cursor: pointer;
+            appearance: none;
+            -webkit-appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23d0694a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 12px center;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            transition: all 0.3s ease;
+            vertical-align: middle;
+        }
+        .year-select:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12); }
+        .year-select:focus { outline: none; }
+        .year-select option { color: #333; font-weight: normal; }
+
         .app-title {
             font-weight: bold;
             font-size: 1.2rem;
@@ -343,6 +368,8 @@
 
         .day-sat { background-color: #e3f2fd !important; }
         .day-sun { background-color: #fce4ec !important; }
+        /* 年度の外の日（4/1より前・3/31より後）：灰色。時数には数えない */
+        .day-outside { background-color: #eeeeee !important; color: #9e9e9e; }
 
         /* 教科が入っていない（空きの）コマ：黄色で「授業なし」を見える化（画面のみ・印刷時は白） */
         .empty-subject { background-color: #ffecb3 !important; }
@@ -383,6 +410,7 @@
             .report-header-title { font-size: 1.5rem; }
             .report-table th, .report-table td { font-size: 0.9rem; }
             .config-grid { grid-template-columns: 1fr !important; }
+            .year-select { font-size: 0.85rem; padding: 4px 30px 4px 10px; border-radius: 12px; }
         }
 
         /* 印刷タイトル表示制御 */
@@ -685,6 +713,7 @@
         </div>
         <div class="app-title" id="view-title">📅 基本設定 (全体設定)</div>
         <div class="top-controls">
+            <select id="yearSelect" class="year-select" onchange="onYearSelectChange(this)"></select>
             <button id="authBtn" class="btn glass-panel" style="margin-right:10px; font-size:0.8rem;" onclick="handleAuthClick()">ログイン</button>
             <button id="todayBtn" class="btn glass-panel" style="display:none; margin-right:10px;">今週へ戻る</button>
             <button id="printBtn" class="btn glass-panel" style="display:none; margin-right:10px;" onclick="window.print()">印刷する</button>
@@ -844,7 +873,7 @@
                 }
                 // 引き継ぎフラグをlocalStorageに保存（リロード後の匿名ユーザー切替で使う）
                 const pendingData = {
-                    scheduleData: scheduleData,
+                    yearData: yearData,
                     basicSchedules: basicSchedules,
                     plannedData: plannedData,
                     subjectAliases: subjectAliases,
@@ -894,7 +923,7 @@
 
         // ログイン前に現在のメモリ上のデータを退避
         pendingLocalData = {
-            scheduleData: JSON.parse(JSON.stringify(scheduleData)),
+            yearData: JSON.parse(JSON.stringify(yearData)),
             basicSchedules: JSON.parse(JSON.stringify(basicSchedules)),
             plannedData: JSON.parse(JSON.stringify(plannedData)),
             subjectAliases: JSON.parse(JSON.stringify(subjectAliases)),
@@ -953,12 +982,12 @@
                             "ログインしました。\n\nこのアカウントには既に保存されたデータがあります。\n\n【OK】→ ログイン前に入力していたデータを引き継ぐ（アカウントのデータは上書きされます）\n【キャンセル】→ アカウントに保存されているデータを使う（ログイン前の入力は破棄されます）"
                         );
                         if (useLocal) {
-                            scheduleData = localData.scheduleData;
+                            yearData = yearDataFrom(localData); ensureYearData();
                             basicSchedules = localData.basicSchedules;
                             plannedData = localData.plannedData;
                             subjectAliases = localData.subjectAliases;
                             customHolidays = localData.customHolidays;
-                            customWeekdays = localData.customWeekdays;
+                            customWeekdays = localData.customWeekdays; normalizeSpecialDays();
                             includeSkill = localData.includeSkill;
                             localStorage.setItem(REPORT_CLASS_KEY, localData.reportClass);
                             localStorage.setItem(REPORT_GRADE_KEY, localData.reportGrade);
@@ -970,7 +999,7 @@
                         } else {
                             // アカウントのデータを使う → 下のexistsの処理に進む
                             const data = docSnap.data();
-                            if (data.scheduleData) scheduleData = data.scheduleData;
+                            if (data.yearData || data.scheduleData) { yearData = yearDataFrom(data); ensureYearData(); }
                             if (data.basicSchedules) {
                                 basicSchedules = data.basicSchedules;
                                 ['A', 'B', 'C', 'D'].forEach(key => {
@@ -989,7 +1018,7 @@
                             if (data.plannedData) plannedData = data.plannedData;
                             if (data.subjectAliases) subjectAliases = data.subjectAliases;
                             if (data.customHolidays) customHolidays = data.customHolidays;
-                            if (data.customWeekdays) customWeekdays = data.customWeekdays;
+                            if (data.customWeekdays) customWeekdays = data.customWeekdays; normalizeSpecialDays();
                             if (data.includeSkill !== undefined) includeSkill = data.includeSkill;
                             if (data.reportClass) localStorage.setItem(REPORT_CLASS_KEY, data.reportClass);
                             if (data.reportGrade) localStorage.setItem(REPORT_GRADE_KEY, data.reportGrade);
@@ -1000,12 +1029,12 @@
                         }
                     } else {
                         // ログイン先にデータがない場合、またはログアウト由来の場合 → 入力中のデータをそのまま引き継ぐ
-                        scheduleData = localData.scheduleData;
+                        yearData = yearDataFrom(localData); ensureYearData();
                         basicSchedules = localData.basicSchedules;
                         plannedData = localData.plannedData;
                         subjectAliases = localData.subjectAliases;
                         customHolidays = localData.customHolidays;
-                        customWeekdays = localData.customWeekdays;
+                        customWeekdays = localData.customWeekdays; normalizeSpecialDays();
                         includeSkill = localData.includeSkill;
                         localStorage.setItem(REPORT_CLASS_KEY, localData.reportClass);
                         localStorage.setItem(REPORT_GRADE_KEY, localData.reportGrade);
@@ -1019,7 +1048,7 @@
 
                 if (docSnap.exists()) {
                     const data = docSnap.data();
-                    if (data.scheduleData) scheduleData = data.scheduleData;
+                    if (data.yearData || data.scheduleData) { yearData = yearDataFrom(data); ensureYearData(); }
                     if (data.basicSchedules) {
                         basicSchedules = data.basicSchedules;
                         ['A', 'B', 'C', 'D'].forEach(key => {
@@ -1038,7 +1067,7 @@
                     if (data.plannedData) plannedData = data.plannedData;
                     if (data.subjectAliases) subjectAliases = data.subjectAliases;
                     if (data.customHolidays) customHolidays = data.customHolidays;
-                    if (data.customWeekdays) customWeekdays = data.customWeekdays;
+                    if (data.customWeekdays) customWeekdays = data.customWeekdays; normalizeSpecialDays();
                     if (data.includeSkill !== undefined) includeSkill = data.includeSkill;
                     if (data.reportClass) localStorage.setItem(REPORT_CLASS_KEY, data.reportClass);
                     if (data.reportGrade) localStorage.setItem(REPORT_GRADE_KEY, data.reportGrade);
@@ -1057,7 +1086,7 @@
         try {
             const docRef = doc(db, 'artifacts', appId, 'users', userId, 'appData', 'timetable');
             const data = {
-                scheduleData, basicSchedules, plannedData, subjectAliases, customHolidays, customWeekdays, includeSkill,
+                yearData, basicSchedules, plannedData, subjectAliases, customHolidays, customWeekdays, includeSkill,
                 reportClass: localStorage.getItem(REPORT_CLASS_KEY) || "",
                 reportGrade: localStorage.getItem(REPORT_GRADE_KEY) || ""
             };
@@ -1080,13 +1109,156 @@
     const CUSTOM_WEEKDAYS_KEY = 'lessonSchedule_customWeekdays_v1';
     const INCLUDE_SKILL_KEY = 'lessonSchedule_includeSkill_v1';
 
-    const HOLIDAYS_2026 = {
-        "1/1": "元日", "1/12": "成人の日", "2/11": "建国記念の日", "2/23": "天皇誕生日",
-        "3/20": "春分の日", "4/29": "昭和の日", "5/3": "憲法記念日", "5/4": "みどりの日",
-        "5/5": "こどもの日", "5/6": "振替休日", "7/20": "海の日", "8/11": "山の日",
-        "9/21": "敬老の日", "9/22": "国民の休日", "9/23": "秋分の日", "10/12": "スポーツの日",
-        "11/3": "文化の日", "11/23": "勤労感謝の日"
-    };
+    const YEAR_DATA_KEY = 'lessonSchedule_yearData_v1';
+    const CURRENT_YEAR_KEY = 'lessonSchedule_currentYear_v1';
+
+    /* =========================================
+       年度・日付・祝日のヘルパー
+       ========================================= */
+    const HOLIDAY_NAMES = ['元日','成人の日','建国記念の日','天皇誕生日','春分の日','昭和の日','憲法記念日','みどりの日','こどもの日','振替休日','海の日','山の日','敬老の日','国民の休日','秋分の日','スポーツの日','文化の日','勤労感謝の日'];
+    const pad2 = n => String(n).padStart(2, '0');
+    const toYmd = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const parseYmd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+    const ymdToMD = s => { const [, m, d] = s.split('-').map(Number); return `${m}/${d}`; };
+    const fiscalYearOf = d => (d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1);
+    const holidayCache = {};
+
+    // その年（1〜12月）の祝日を計算する（振替休日・国民の休日をふくむ）
+    function holidaysOfYear(Y) {
+        if (holidayCache[Y]) return holidayCache[Y];
+        const h = {};
+        const add = (m, d, n) => { h[`${Y}-${pad2(m)}-${pad2(d)}`] = n; };
+        const nthMonday = (m, n) => { const f = new Date(Y, m - 1, 1).getDay(); return 1 + ((8 - f) % 7) + (n - 1) * 7; };
+        const shunbun = Math.floor(20.8431 + 0.242194 * (Y - 1980) - Math.floor((Y - 1980) / 4));
+        const shubun = Math.floor(23.2488 + 0.242194 * (Y - 1980) - Math.floor((Y - 1980) / 4));
+        add(1, 1, '元日'); add(1, nthMonday(1, 2), '成人の日'); add(2, 11, '建国記念の日'); add(2, 23, '天皇誕生日');
+        add(3, shunbun, '春分の日'); add(4, 29, '昭和の日'); add(5, 3, '憲法記念日'); add(5, 4, 'みどりの日'); add(5, 5, 'こどもの日');
+        add(7, nthMonday(7, 3), '海の日'); add(8, 11, '山の日'); add(9, nthMonday(9, 3), '敬老の日'); add(9, shubun, '秋分の日');
+        add(10, nthMonday(10, 2), 'スポーツの日'); add(11, 3, '文化の日'); add(11, 23, '勤労感謝の日');
+        const base = Object.assign({}, h);
+        // 国民の休日（祝日と祝日にはさまれた日）
+        for (const d = new Date(Y, 0, 2); d.getFullYear() === Y; d.setDate(d.getDate() + 1)) {
+            const k = toYmd(d);
+            if (base[k] || d.getDay() === 0) continue;
+            const p = new Date(d); p.setDate(d.getDate() - 1);
+            const n = new Date(d); n.setDate(d.getDate() + 1);
+            if (base[toYmd(p)] && base[toYmd(n)]) h[k] = '国民の休日';
+        }
+        // 振替休日（日曜の祝日のあと、最初の祝日でない日）
+        Object.keys(base).sort().forEach(k => {
+            const d = parseYmd(k);
+            if (d.getDay() !== 0) return;
+            const n = new Date(d);
+            do { n.setDate(n.getDate() + 1); } while (h[toYmd(n)]);
+            h[toYmd(n)] = '振替休日';
+        });
+        holidayCache[Y] = h;
+        return h;
+    }
+    function getHolidayName(ymd) {
+        if (!ymd) return "";
+        return holidaysOfYear(parseInt(ymd.slice(0, 4), 10))[ymd] || "";
+    }
+    function inYearRange(ymd, y) { return !!ymd && ymd >= `${y}-04-01` && ymd <= `${y + 1}-03-31`; }
+    function inFiscalYear(ymd) { return inYearRange(ymd, currentYear); }
+    function inYearView(ymd) { return scheduleData.length > 0 && ymd >= scheduleData[0].ymd && ymd <= scheduleData[scheduleData.length - 1].ymd; }
+
+    // 年度の日付を作る（4/1をふくむ週の月曜 〜 3/31をふくむ週の日曜）
+    function buildYearDays(y) {
+        const first = new Date(y, 3, 1);
+        const start = new Date(first); start.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+        const last = new Date(y + 1, 2, 31);
+        const end = new Date(last); end.setDate(last.getDate() + ((7 - last.getDay()) % 7));
+        const arr = [];
+        for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+            arr.push(initDay(`${d.getMonth() + 1}/${d.getDate()}`, ["日","月","火","水","木","金","土"][d.getDay()], d.getDay(), toYmd(d)));
+        }
+        return arr;
+    }
+
+    function hasDayContent(e) {
+        const t = v => stripHtmlToText(v).trim() !== '';
+        if (['skill', 'morning', 'leave', 'items'].some(k => t(e[k]))) return true;
+        if (t(e.event) && !HOLIDAY_NAMES.includes(stripHtmlToText(e.event).trim())) return true;
+        return (e.periods || []).some(p => p && (t(p.s) || t(p.c)));
+    }
+
+    // 年度の区別がなかった前のデータ（2026/3/2から1日ずつ並んだもの）を、年度ごとに分ける
+    function migrateLegacySchedule(old) {
+        const res = {};
+        const base = new Date(2026, 2, 2);
+        [2025, 2026, 2027].forEach(y => {
+            const arr = buildYearDays(y);
+            const idxMap = {}; arr.forEach((d, i) => { idxMap[d.ymd] = i; });
+            let has = false;
+            old.forEach((e, i) => {
+                if (!e) return;
+                const real = new Date(base); real.setDate(base.getDate() + i);
+                const ymd = toYmd(real);
+                const j = idxMap[ymd]; if (j === undefined) return;
+                const t = arr[j];
+                const oldEventIsHoliday = HOLIDAY_NAMES.includes(stripHtmlToText(e.event).trim());
+                ['skill', 'morning', 'leave', 'items'].forEach(k => { t[k] = e[k] || ""; });
+                if (!oldEventIsHoliday) t.event = e.event || "";
+                if (Array.isArray(e.periods)) t.periods = e.periods.map(p => ({ s: (p && p.s) || "", c: (p && p.c) || "" }));
+                while (t.periods.length < 6) t.periods.push({ s: "", c: "" });
+                t.appliedTemplate = e.appliedTemplate || "none";
+                t.manual = Object.assign({}, e.manual || {});
+                if (oldEventIsHoliday) t.manual.event = !!t.event;
+                if (inYearRange(ymd, y) && hasDayContent(e)) has = true;
+            });
+            if (y === 2026 || has) res[y] = arr;
+        });
+        return res;
+    }
+
+    function yearDataFrom(obj) {
+        if (obj && obj.yearData && Object.keys(obj.yearData).length) return obj.yearData;
+        if (obj && Array.isArray(obj.scheduleData) && obj.scheduleData.length) return migrateLegacySchedule(obj.scheduleData);
+        return {};
+    }
+
+    // いま選んでいる年度のデータを scheduleData にする
+    function ensureYearData() {
+        if (!yearData || typeof yearData !== 'object') yearData = {};
+        const todayFY = fiscalYearOf(new Date());
+        if (!yearData[currentYear]) {
+            const ys = Object.keys(yearData).map(Number);
+            if (yearData[todayFY]) currentYear = todayFY;
+            else if (ys.length) currentYear = Math.max(...ys);
+            else { currentYear = todayFY; yearData[currentYear] = buildYearDays(currentYear); }
+        }
+        scheduleData = yearData[currentYear];
+    }
+
+    // 特別日を「M/D」から「YYYY-MM-DD」に（前のデータは2026年度として読む）
+    function normalizeSpecialDays() {
+        const fix = s => {
+            if (typeof s !== 'string' || s.includes('-')) return s;
+            const [m, d] = s.split('/').map(Number);
+            return `${m >= 4 ? 2026 : 2027}-${pad2(m)}-${pad2(d)}`;
+        };
+        const h = customHolidays.map(fix), w = customWeekdays.map(fix);
+        const changed = JSON.stringify(h) !== JSON.stringify(customHolidays) || JSON.stringify(w) !== JSON.stringify(customWeekdays);
+        customHolidays = h; customWeekdays = w;
+        if (changed) {
+            localStorage.setItem(CUSTOM_HOLIDAYS_KEY, JSON.stringify(customHolidays));
+            localStorage.setItem(CUSTOM_WEEKDAYS_KEY, JSON.stringify(customWeekdays));
+        }
+    }
+
+    function goToTodayWeek() {
+        const idx = scheduleData.findIndex(d => d.ymd === toYmd(new Date()));
+        currentStartIndex = idx !== -1 ? Math.floor(idx / 7) * 7 : 0;
+    }
+
+    function renderYearSelect() {
+        const sel = document.getElementById('yearSelect');
+        if (!sel) return;
+        const ys = Object.keys(yearData).map(Number).sort((a, b) => a - b);
+        sel.innerHTML = ys.map(y => `<option value="${y}">${y}年度</option>`).join('') + `<option value="__add__">＋ 年度を追加</option>`;
+        sel.value = String(currentYear);
+    }
 
     const GRADE_SUBJECTS = {
         '1': ['国語', '算数', '生活', '音楽', '図画工作', '体育', '特別の教科　道徳', '特別活動', '行事'],
@@ -1112,7 +1284,14 @@
         '6': { '国語': [65,65,45], '社会': [36,39,27], '算数': [60,65,45], '理科': [36,39,27], '音楽': [18,18,12], '図画工作': [18,18,12], '家庭': [18,19,13], '体育': [33,34,23], '外国語': [22,22,15], '特別の教科　道徳': [13,13,9], '総合的な学習の時間': [26,26,18], '特別活動': [13,13,9] }
     };
 
-    let scheduleData = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    let yearData = JSON.parse(localStorage.getItem(YEAR_DATA_KEY) || 'null');
+    if (!yearData) {
+        const legacy = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+        yearData = (legacy && legacy.length) ? migrateLegacySchedule(legacy) : {};
+        if (Object.keys(yearData).length) localStorage.setItem(YEAR_DATA_KEY, JSON.stringify(yearData));
+    }
+    let currentYear = parseInt(localStorage.getItem(CURRENT_YEAR_KEY), 10) || fiscalYearOf(new Date());
+    let scheduleData = [];
     let basicSchedules = {
         A: JSON.parse(localStorage.getItem(BASIC_STORAGE_KEY_PREFIX + 'A')) || [],
         B: JSON.parse(localStorage.getItem(BASIC_STORAGE_KEY_PREFIX + 'B')) || [],
@@ -1130,36 +1309,23 @@
     let customHolidays = JSON.parse(localStorage.getItem(CUSTOM_HOLIDAYS_KEY)) || [];
     let customWeekdays = JSON.parse(localStorage.getItem(CUSTOM_WEEKDAYS_KEY)) || [];
     let includeSkill = JSON.parse(localStorage.getItem(INCLUDE_SKILL_KEY)) || false;
+    normalizeSpecialDays();
 
     let currentStartIndex = 0, activeView = 'basic', activeBasicTab = 'Settings', activeMonth = 4;
     let printMode = false; // 印刷中は画面幅に関わらず2週間分(14日)を表示する
     const getVisibleDaysCount = () => (printMode || (window.matchMedia && window.matchMedia('print').matches)) ? 14 : (window.innerWidth <= 800 ? 7 : 14);
 
-    function initDay(dateStr, dayStr, dayIdx) {
-        const holidayName = HOLIDAYS_2026[dateStr] || "";
+    function initDay(dateStr, dayStr, dayIdx, ymd) {
+        const holidayName = getHolidayName(ymd);
         return { 
-            date: dateStr, day: dayStr, dayIndex: dayIdx, skill: "", morning: "", leave: "", event: holidayName, items: "", 
+            date: dateStr, ymd: ymd, day: dayStr, dayIndex: dayIdx, skill: "", morning: "", leave: "", event: holidayName, items: "", 
             periods: Array.from({length: 6}, () => ({ s: "", c: "" })), appliedTemplate: "none", manual: holidayName ? { event: true } : {} 
         };
     }
 
-    if (scheduleData.length === 0) {
-        const startDate = new Date(2026, 2, 2);
-        for (let i = 0; i < 365; i++) {
-            const d = new Date(startDate); d.setDate(startDate.getDate() + i);
-            scheduleData.push(initDay(`${d.getMonth() + 1}/${d.getDate()}`, ["日","月","火","水","木","金","土"][d.getDay()], d.getDay()));
-        }
-    }
-
-    // 起動時に今週の始めに移動
-    (function setInitialWeek() {
-        const today = new Date();
-        const todayStr = `${today.getMonth() + 1}/${today.getDate()}`;
-        const idx = scheduleData.findIndex(d => d.date === todayStr);
-        if (idx !== -1) {
-            currentStartIndex = Math.floor(idx / 7) * 7;
-        }
-    })();
+    // 選んでいる年度を読み込み、起動時に今週の始めに移動
+    ensureYearData();
+    goToTodayWeek();
 
     ['A', 'B', 'C', 'D'].forEach(key => {
         if (!basicSchedules[key] || basicSchedules[key].length === 0) {
@@ -1175,7 +1341,7 @@
     // 既存のbasicSchedulesがもし「日曜始まり」の古い形式で保存されていたら、月曜始まりに並び替える
     // （※ migrateBasicSchedulesToMondayFirst は下で定義されているが、関数宣言なので巻き上げで呼べる）
 
-    function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(scheduleData)); if(window.saveToFirestore) window.saveToFirestore(); }
+    function save() { localStorage.setItem(YEAR_DATA_KEY, JSON.stringify(yearData)); localStorage.setItem(CURRENT_YEAR_KEY, String(currentYear)); if(window.saveToFirestore) window.saveToFirestore(); }
     function saveBasic(key) { localStorage.setItem(BASIC_STORAGE_KEY_PREFIX + key, JSON.stringify(basicSchedules[key])); if(window.saveToFirestore) window.saveToFirestore(); }
 
     // basicSchedulesが日曜始まりの古い形式なら月曜始まりに並べ替えるユーティリティ
@@ -1216,6 +1382,7 @@
         const printBtn = document.getElementById('printBtn');
         const todayBtn = document.getElementById('todayBtn');
         const printTitle = document.getElementById('print-header-title');
+        renderYearSelect();
 
         const currentGrade = localStorage.getItem(REPORT_GRADE_KEY) || "1";
         const savedClassName = localStorage.getItem(REPORT_CLASS_KEY) || (currentGrade + "年1組");
@@ -1262,7 +1429,7 @@
         const activeSubjs = GRADE_SUBJECTS[currentGrade] || allMasterSubjects;
         let html = `<div class="config-area"><div class="config-grid">
             <div class="config-card"><h3>学年の設定</h3><select id="config-grade-select" class="grade-select" onchange="changeReportGrade(this.value)">${[1,2,3,4,5,6].map(g => `<option value="${g}" ${currentGrade == g ? 'selected' : ''}>${g}年</option>`).join('')}</select></div>
-            <div class="config-card"><h3>特別日の設定</h3><div class="alias-input-group"><input type="date" class="date-input" id="special-date-picker"><button class="btn" style="background:#ffdada" onclick="addSpecialDay('holiday')">休日に</button><button class="btn" style="background:#e0f7fa" onclick="addSpecialDay('weekday')">平日に</button></div><div class="alias-tags">${customHolidays.map(d => `<span class="alias-tag type-holiday">${d} (休) <button onclick="removeSpecialDay('holiday','${d}')">×</button></span>`).join('')}${customWeekdays.map(d => `<span class="alias-tag type-weekday">${d} (平) <button onclick="removeSpecialDay('weekday','${d}')">×</button></span>`).join('')}</div></div>
+            <div class="config-card"><h3>特別日の設定</h3><div class="alias-input-group"><input type="date" class="date-input" id="special-date-picker"><button class="btn" style="background:#ffdada" onclick="addSpecialDay('holiday')">休日に</button><button class="btn" style="background:#e0f7fa" onclick="addSpecialDay('weekday')">平日に</button></div><div class="alias-tags">${customHolidays.filter(inYearView).map(d => `<span class="alias-tag type-holiday">${ymdToMD(d)} (休) <button onclick="removeSpecialDay('holiday','${d}')">×</button></span>`).join('')}${customWeekdays.filter(inYearView).map(d => `<span class="alias-tag type-weekday">${ymdToMD(d)} (平) <button onclick="removeSpecialDay('weekday','${d}')">×</button></span>`).join('')}</div></div>
             <div class="config-card" style="grid-column: span 2;"><h3>スキル時間の集計設定</h3><button class="toggle-btn ${includeSkill ? 'active' : ''}" onclick="toggleSkillSetting()">${includeSkill ? '✅ 時数に含める' : '❌ 時数に含めない'}</button></div>
             <div class="config-card" style="grid-column: span 2; background-color: #f4fbf4; border-left: 6px solid #66bb6a; border-radius: 8px;"><h3 style="margin-top:0; margin-bottom:10px; font-size:1.1rem; color:#333;">💡 便利な入力方法</h3><p style="margin:0 0 15px 0; line-height:1.5; font-size:0.95rem;">1時間のコマで2つの教科を半分ずつ行った場合は、教科名と教科名の間にスペース（全角または半角）を入れて入力してください。集計時に自動で0.5時間ずつとして計算されます。</p><div style="border: 1px dashed #66bb6a; padding: 8px 15px; border-radius: 6px; display: inline-block; background: #fff; font-size: 0.9rem;"><strong>入力例:</strong> 「算数　国語」と入力 ➡ 算数：0.5時間 / 国語：0.5時間</div></div>
         </div><div class="config-card"><h3>教科の別名設定</h3><table class="alias-table"><tbody>`;
@@ -1276,6 +1443,7 @@
 
     function renderTable(container) {
         const isBasic = (activeView === 'basic'); const visibleDays = getVisibleDaysCount();
+        if (!isBasic && currentStartIndex >= scheduleData.length) currentStartIndex = 0;
         let displayData = isBasic ? basicSchedules[activeBasicTab] : scheduleData.slice(currentStartIndex, currentStartIndex + visibleDays);
         if (!displayData || displayData.length === 0) { container.innerHTML = `<div>データなし</div>`; return; }
         let html = `<table class="schedule-table"><tbody>`;
@@ -1292,8 +1460,9 @@
             html += `<tr><th class="row-header ${row.h?'sticky-row-'+row.h:''}">${row.l}</th>`;
             displayData.forEach((d, i) => {
                 const absI = isBasic ? i : currentStartIndex + i;
-                let cls = d.dayIndex === 0 || HOLIDAYS_2026[d.date] || customHolidays.includes(d.date) ? 'day-sun' : (d.dayIndex === 6 ? 'day-sat' : '');
-                if (customWeekdays.includes(d.date)) cls = '';
+                let cls = d.dayIndex === 0 || getHolidayName(d.ymd) || customHolidays.includes(d.ymd) ? 'day-sun' : (d.dayIndex === 6 ? 'day-sat' : '');
+                if (customWeekdays.includes(d.ymd)) cls = '';
+                if (d.ymd && !inFiscalYear(d.ymd)) cls = 'day-outside';
                 if (row.k.startsWith('p')) {
                     const pIdx = parseInt(row.k[1]) - 1;
                     // 教科名(subj-name)が空かどうかを判定（説明欄に文字があっても、教科が無ければ空とみなす）
@@ -1357,6 +1526,7 @@
     function calculateActualHours() {
         const res = {}; allMasterSubjects.forEach(s => res[s] = {t1:0,t2:0,t3:0});
         scheduleData.forEach(day => {
+            if (!inFiscalYear(day.ymd)) return;
             const m = parseInt(day.date.split('/')[0]); let t = (m >= 4 && m <= 7) ? 't1' : (m >= 8 && m <= 12) ? 't2' : 't3';
             day.periods.forEach(p => {
                 const plainS = stripHtmlToText(p.s).replace(/\n/g, ' ');
@@ -1381,6 +1551,7 @@
     function calculateMonthlyActualHours(month) {
         const res = {}; allMasterSubjects.forEach(s => res[s] = 0);
         scheduleData.forEach(day => {
+            if (!inFiscalYear(day.ymd)) return;
             if (parseInt(day.date.split('/')[0]) !== month) return;
             day.periods.forEach(p => {
                 const plainS = stripHtmlToText(p.s).replace(/\n/g, ' ');
@@ -1464,22 +1635,13 @@
     window.applyTemplate = (weekOffset, val) => {
         const start = currentStartIndex + (weekOffset * 7); scheduleData[start].appliedTemplate = val;
         const temp = val === 'none' ? null : basicSchedules[val];
-        // 反映する週の最初の日付から、JSのDateオブジェクトを取得する
-        const firstDateStr = scheduleData[start].date; // "M/D" 形式
-        const [fm, fd] = firstDateStr.split('/').map(Number);
-        // 年は現在の年（scheduleDataの開始年=2026）を基準に決定
-        const baseYear = 2026;
-        // 3/2(月)以降のデータなので、月が1か2なら翌年と判断
-        const firstYear = (fm < 3) ? baseYear + 1 : baseYear;
-        const firstDate = new Date(firstYear, fm - 1, fd);
         // 曜日(0=日,1=月,...,6=土) → basicSchedules配列のindex(月始まり: 月=0,火=1,...,日=6) のマッピング
         const dayIndexToTemplateIndex = {1:0, 2:1, 3:2, 4:3, 5:4, 6:5, 0:6};
         for (let i = 0; i < 7; i++) {
             const tD = scheduleData[start+i]; if(!tD) continue;
-            const isH = (HOLIDAYS_2026[tD.date] || customHolidays.includes(tD.date)) && !customWeekdays.includes(tD.date);
-            // 実際の日付から曜日を計算（保存されたdayIndexが壊れていても正しく動く）
-            const thisDate = new Date(firstDate); thisDate.setDate(firstDate.getDate() + i);
-            const realDayIndex = thisDate.getDay(); // 日=0, 月=1, ..., 土=6
+            const isH = (getHolidayName(tD.ymd) || customHolidays.includes(tD.ymd)) && !customWeekdays.includes(tD.ymd);
+            // 実際の日付（年つき）から曜日を計算（保存されたdayIndexが壊れていても正しく動く）
+            const realDayIndex = tD.ymd ? parseYmd(tD.ymd).getDay() : tD.dayIndex; // 日=0, 月=1, ..., 土=6
             const tempIdx = dayIndexToTemplateIndex[realDayIndex];
             const tempD = temp ? temp[tempIdx] : null;
             // 念のため、scheduleDataのdayIndex/dayも正しい値に修正しておく
@@ -1494,43 +1656,50 @@
     window.resetAllData = () => { if(confirm("消去しますか？")){ localStorage.clear(); location.reload(); } };
     
     document.getElementById('nextBtn').onclick = () => { 
-        currentStartIndex += 7; 
-        
-        // データ不足時の自動生成処理
-        while (currentStartIndex + 14 > scheduleData.length) {
-            const lastDay = scheduleData[scheduleData.length - 1];
-            if (!lastDay) break;
-            const parts = lastDay.date.split('/');
-            const m = parseInt(parts[0]);
-            const d = parseInt(parts[1]);
-            let year = 2026;
-            if (m < 3) year = 2027; // 簡易的な年計算
-            const nextDate = new Date(year, m - 1, d + 1);
-            scheduleData.push(initDay(`${nextDate.getMonth() + 1}/${nextDate.getDate()}`, ["日","月","火","水","木","金","土"][nextDate.getDay()], nextDate.getDay()));
-        }
-
-        render(); 
+        // 年度の最後の週より先には進まない
+        if (currentStartIndex + 7 < scheduleData.length) { currentStartIndex += 7; render(); }
     };
     
     document.getElementById('prevBtn').onclick = () => { if(currentStartIndex >= 7) { currentStartIndex -= 7; render(); } };
     
     document.getElementById('todayBtn').onclick = () => {
-        const today = new Date();
-        const todayStr = `${today.getMonth() + 1}/${today.getDate()}`;
-        const idx = scheduleData.findIndex(d => d.date === todayStr);
-        if (idx !== -1) {
-            currentStartIndex = Math.floor(idx / 7) * 7;
-        } else {
-            currentStartIndex = 0;
-        }
+        const todayFY = fiscalYearOf(new Date());
+        if (todayFY !== currentYear && yearData[todayFY]) { switchYear(todayFY); return; }
+        goToTodayWeek();
         render();
+    };
+
+    /* 年度の切りかえ・追加 */
+    window.switchYear = (y) => {
+        currentYear = Number(y);
+        if (!yearData[currentYear]) yearData[currentYear] = buildYearDays(currentYear);
+        scheduleData = yearData[currentYear];
+        localStorage.setItem(CURRENT_YEAR_KEY, String(currentYear));
+        goToTodayWeek();
+        render();
+    };
+
+    window.addYear = () => {
+        const ys = Object.keys(yearData).map(Number);
+        const def = ys.length ? Math.max(...ys) + 1 : fiscalYearOf(new Date());
+        const input = prompt(`追加する年度を入力してください（例：${def}）`, String(def));
+        if (input === null) { renderYearSelect(); return; }
+        const y = parseInt(String(input).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)), 10);
+        if (!y || y < 2000 || y > 2099) { alert("年度は 2000〜2099 の数字で入力してください。"); renderYearSelect(); return; }
+        if (!yearData[y]) yearData[y] = buildYearDays(y);
+        switchYear(y);
+        save();
+    };
+
+    window.onYearSelectChange = (el) => {
+        if (el.value === '__add__') addYear();
+        else switchYear(el.value);
     };
 
     window.addSpecialDay = (type) => {
         const picker = document.getElementById('special-date-picker');
         if (!picker.value) return alert("日付を選択してください。");
-        const d = new Date(picker.value);
-        const dateStr = `${d.getMonth() + 1}/${d.getDate()}`;
+        const dateStr = picker.value; // "YYYY-MM-DD"（年つきで保存）
         if (type === 'holiday' && !customHolidays.includes(dateStr)) {
             customHolidays.push(dateStr);
             customWeekdays = customWeekdays.filter(x => x !== dateStr);
@@ -1602,7 +1771,7 @@
         reader.onload = (e) => {
             try {
                 const data = JSON.parse(e.target.result);
-                if (data.scheduleData) scheduleData = data.scheduleData;
+                if (data.yearData || data.scheduleData) { yearData = yearDataFrom(data); ensureYearData(); }
                 save(); render();
                 alert("復元しました");
             } catch (err) { alert("読み込みエラー"); }
